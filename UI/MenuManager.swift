@@ -241,17 +241,17 @@ class MenuManager: NSObject, NSMenuDelegate {
         
         let submenu = NSMenu()
         
-        let favoriteItem = NSMenuItem(title: isFavorite ? "Remove from Favorites" : "Add to Favorites", action: #selector(toggleFavoriteAction(_:)), keyEquivalent: "")
-        favoriteItem.target = self
-        favoriteItem.representedObject = project.name
-        submenu.addItem(favoriteItem)
-        
-        submenu.addItem(NSMenuItem.separator())
-        
         let startItem = NSMenuItem(title: "Start", action: #selector(startProjectAction(_:)), keyEquivalent: "")
         startItem.target = self
         startItem.representedObject = project.name
         submenu.addItem(startItem)
+        
+        submenu.addItem(NSMenuItem.separator())
+        
+        let favoriteItem = NSMenuItem(title: isFavorite ? "Remove from Favorites" : "Add to Favorites", action: #selector(toggleFavoriteAction(_:)), keyEquivalent: "")
+        favoriteItem.target = self
+        favoriteItem.representedObject = project.name
+        submenu.addItem(favoriteItem)
         
         item.submenu = submenu
         
