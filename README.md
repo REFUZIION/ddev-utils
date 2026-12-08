@@ -14,6 +14,7 @@ DDEV Utils is a macOS menu bar application that helps you manage your DDEV proje
     *   Enable and disable Xdebug.
 *   **Mutagen Status:** View the Mutagen file sync status for your projects.
 *   **Favorites:** Mark your most-used projects as favorites for easy access.
+*   **Project Search:** Start typing in the open menu to filter running and stopped projects by name.
 *   **Auto-detection:** DDEV Utils automatically detects your DDEV installation.
 *   **Customizable:** Choose your preferred terminal application for SSH connections.
 
