@@ -6,6 +6,17 @@ class MenuManager: NSObject, NSMenuDelegate {
     private let actionHandler: ActionHandler
     private let windowManager: WindowManager
     private let settings = SettingsManager.shared
+    private var searchQuery = ""
+    /// Items between the search field and the footer; replaced as the search query changes.
+    private var projectSectionItems: [NSMenuItem] = []
+    private lazy var searchItem: NSMenuItem = {
+        let item = NSMenuItem()
+        item.view = searchView
+        return item
+    }()
+    private lazy var searchView = MenuSearchView { [weak self] query in
+        self?.applySearch(query)
+    }
 
     init(appState: AppState, actionHandler: ActionHandler, windowManager: WindowManager) {
         self.appState = appState
@@ -27,6 +38,11 @@ class MenuManager: NSObject, NSMenuDelegate {
         rebuildMenuItems()
     }
 
+    func menuDidClose(_ menu: NSMenu) {
+        searchQuery = ""
+        searchView.clear()
+    }
+
     private func rebuildMenuItems() {
         menu.removeAllItems()
         
@@ -34,8 +50,49 @@ class MenuManager: NSObject, NSMenuDelegate {
         let headerItem = NSMenuItem(title: "DDEV Projects (\(runningCount) running)", action: nil, keyEquivalent: "")
         headerItem.isEnabled = false
         menu.addItem(headerItem)
+        menu.addItem(searchItem)
         menu.addItem(NSMenuItem.separator())
         
+        projectSectionItems = makeProjectSectionItems()
+        projectSectionItems.forEach(menu.addItem)
+        
+        menu.addItem(NSMenuItem.separator())
+        
+        let refreshItem = NSMenuItem(title: "Refresh Projects", action: #selector(refreshProjectsAction), keyEquivalent: "r")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
+        
+        let settingsItem = NSMenuItem(title: "Settings...", action: #selector(openSettingsAction), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        
+        menu.addItem(NSMenuItem.separator())
+        
+        let quitItem = NSMenuItem(title: "Quit DDEV Utils", action: #selector(quitAppAction), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+    }
+
+    /// Swaps only the project section, so the search field keeps focus while the menu is open.
+    private func applySearch(_ query: String) {
+        guard query != searchQuery else { return }
+        searchQuery = query
+        
+        projectSectionItems.forEach(menu.removeItem)
+        projectSectionItems = makeProjectSectionItems()
+        let start = menu.index(of: searchItem) + 2
+        for (offset, item) in projectSectionItems.enumerated() {
+            menu.insertItem(item, at: start + offset)
+        }
+    }
+
+    private func makeProjectSectionItems() -> [NSMenuItem] {
+        let query = searchQuery.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? defaultProjectItems() : filteredProjectItems(matching: query)
+    }
+
+    private func defaultProjectItems() -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
         let favorites = settings.favoriteProjects
         let runningProjects = appState.projects.filter { $0.status == "running" }.sorted(by: { $0.name < $1.name })
         let favoriteRunning = runningProjects.filter { favorites.contains($0.name) }
@@ -43,17 +100,17 @@ class MenuManager: NSObject, NSMenuDelegate {
         
         for project in favoriteRunning {
             let projectItem = createProjectMenuItem(project, isFavorite: true)
-            menu.addItem(projectItem)
+            items.append(projectItem)
         }
         
         if runningProjects.isEmpty && appState.startingProjects.isEmpty {
             let noProjectsItem = NSMenuItem(title: "No running projects", action: nil, keyEquivalent: "")
             noProjectsItem.isEnabled = false
-            menu.addItem(noProjectsItem)
+            items.append(noProjectsItem)
         } else {
             for project in nonFavoriteRunning {
                 let projectItem = createProjectMenuItem(project, isFavorite: false)
-                menu.addItem(projectItem)
+                items.append(projectItem)
             }
         }
         
@@ -64,13 +121,13 @@ class MenuManager: NSObject, NSMenuDelegate {
             let item = NSMenuItem(title: "\(projectName) — Starting...", action: nil, keyEquivalent: "")
             item.image = NSImage(systemSymbolName: "arrow.trianglehead.clockwise", accessibilityDescription: "Starting")
             item.isEnabled = false
-            menu.addItem(item)
+            items.append(item)
         }
         
         if !settings.hideStoppedProjects {
             let stoppedProjects = appState.projects.filter { $0.status != "running" }
             if !stoppedProjects.isEmpty {
-                menu.addItem(NSMenuItem.separator())
+                items.append(NSMenuItem.separator())
                 
                 let stoppedMenuItem = NSMenuItem(
                     title: "Stopped Projects (\(stoppedProjects.count))",
@@ -99,25 +156,37 @@ class MenuManager: NSObject, NSMenuDelegate {
                 }
                 
                 stoppedMenuItem.submenu = stoppedSubmenu
-                menu.addItem(stoppedMenuItem)
+                items.append(stoppedMenuItem)
             }
         }
         
-        menu.addItem(NSMenuItem.separator())
+        return items
+    }
+
+    /// Flat list of running and stopped matches, so stopped projects need no extra submenu.
+    private func filteredProjectItems(matching query: String) -> [NSMenuItem] {
+        let favorites = settings.favoriteProjects
+        let favoritesFirst: ([DdevProject]) -> [DdevProject] = { projects in
+            projects.filter { favorites.contains($0.name) } + projects.filter { !favorites.contains($0.name) }
+        }
+        let matches = appState.projects
+            .filter { $0.name.localizedCaseInsensitiveContains(query) }
+            .sorted(by: { $0.name < $1.name })
+        let running = favoritesFirst(matches.filter { $0.status == "running" })
+        let stopped = settings.hideStoppedProjects ? [] : favoritesFirst(matches.filter { $0.status != "running" })
         
-        let refreshItem = NSMenuItem(title: "Refresh Projects", action: #selector(refreshProjectsAction), keyEquivalent: "r")
-        refreshItem.target = self
-        menu.addItem(refreshItem)
+        var items = running.map { createProjectMenuItem($0, isFavorite: favorites.contains($0.name)) }
+        if !running.isEmpty && !stopped.isEmpty {
+            items.append(NSMenuItem.separator())
+        }
+        items += stopped.map { createStoppedProjectMenuItem($0, isFavorite: favorites.contains($0.name)) }
         
-        let settingsItem = NSMenuItem(title: "Settings...", action: #selector(openSettingsAction), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        
-        menu.addItem(NSMenuItem.separator())
-        
-        let quitItem = NSMenuItem(title: "Quit DDEV Utils", action: #selector(quitAppAction), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+        if items.isEmpty {
+            let noMatchItem = NSMenuItem(title: "No matching projects", action: nil, keyEquivalent: "")
+            noMatchItem.isEnabled = false
+            items.append(noMatchItem)
+        }
+        return items
     }
 
     private func createProjectMenuItem(_ project: DdevProject, isFavorite: Bool) -> NSMenuItem {
@@ -241,17 +310,17 @@ class MenuManager: NSObject, NSMenuDelegate {
         
         let submenu = NSMenu()
         
-        let favoriteItem = NSMenuItem(title: isFavorite ? "Remove from Favorites" : "Add to Favorites", action: #selector(toggleFavoriteAction(_:)), keyEquivalent: "")
-        favoriteItem.target = self
-        favoriteItem.representedObject = project.name
-        submenu.addItem(favoriteItem)
-        
-        submenu.addItem(NSMenuItem.separator())
-        
         let startItem = NSMenuItem(title: "Start", action: #selector(startProjectAction(_:)), keyEquivalent: "")
         startItem.target = self
         startItem.representedObject = project.name
         submenu.addItem(startItem)
+        
+        submenu.addItem(NSMenuItem.separator())
+        
+        let favoriteItem = NSMenuItem(title: isFavorite ? "Remove from Favorites" : "Add to Favorites", action: #selector(toggleFavoriteAction(_:)), keyEquivalent: "")
+        favoriteItem.target = self
+        favoriteItem.representedObject = project.name
+        submenu.addItem(favoriteItem)
         
         item.submenu = submenu
         
